@@ -1,0 +1,776 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Horizon Line Resampler</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: settings and batch list left, live preview and export right; stacks on phones. */
+:root {
+  --bg: #EDF2F3;
+  --surface: #FFFFFF;
+  --fg: #13242B;
+  --muted: #53676F;
+  --line: #CCD8DB;
+  --accent: #0A6C8B;
+  --accent-fg: #FFFFFF;
+  --orig: #7F9199;
+  --ok: #1B7A4B;
+  --warn: #A24B0A;
+  --sel: #E1EEF2;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E191E; --surface: #15242B; --fg: #E3EDF0; --muted: #93A8B0; --line: #2A3E47;
+    --accent: #5BBFDC; --accent-fg: #07222B; --orig: #6F848C; --ok: #55C78B; --warn: #F0A15E; --sel: #1D3640;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E191E; --surface: #15242B; --fg: #E3EDF0; --muted: #93A8B0; --line: #2A3E47;
+  --accent: #5BBFDC; --accent-fg: #07222B; --orig: #6F848C; --ok: #55C78B; --warn: #F0A15E; --sel: #1D3640;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg);
+  font-family: var(--font-body); font-size: 14px; line-height: 1.5;
+  padding-block: 24px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.app { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.head { grid-column: 1 / -1; display: grid; gap: 6px; }
+h1 { font-family: var(--font-display); font-weight: 600; font-size: 28px; line-height: 1.15; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+.head p { margin: 0; color: var(--muted); max-width: 70ch; }
+h2 { font-family: var(--font-display); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); margin: 0 0 10px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 18px; min-width: 0; }
+.controls { display: grid; gap: 22px; }
+.group { min-width: 0; }
+.drop {
+  display: grid; gap: 4px; place-items: center; text-align: center; cursor: pointer;
+  border: 1.5px dashed var(--line); border-radius: 8px; padding: 18px 12px; color: var(--muted);
+}
+.drop strong { color: var(--fg); font-weight: 500; }
+.drop:hover, .drop.over, .drop:focus-within { border-color: var(--accent); color: var(--fg); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.info { margin: 10px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.info.bad { color: var(--warn); }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.fields .wide { grid-column: 1 / -1; }
+label.f { display: grid; gap: 4px; font-size: 12px; color: var(--muted); min-width: 0; }
+select, input[type="number"] {
+  width: 100%; min-width: 0; font: inherit; font-size: 14px; color: var(--fg);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 8px;
+}
+input[type="number"] { font-family: var(--font-mono); }
+button {
+  font: inherit; font-weight: 500; cursor: pointer; border-radius: 6px; padding: 8px 14px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--fg);
+}
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+button.small { padding: 4px 10px; font-size: 12px; }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--fg); }
+.check input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.hint { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.flist { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; max-height: 260px; overflow-y: auto; }
+.flist button {
+  width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; text-align: left;
+  padding: 7px 10px; font-weight: 400; background: var(--bg);
+}
+.flist button[aria-current="true"] { background: var(--sel); border-color: var(--accent); }
+.flist .nm { overflow-wrap: anywhere; font-size: 13px; }
+.flist .st { font-family: var(--font-mono); font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.flist .er { grid-column: 1 / -1; font-size: 12px; color: var(--warn); }
+.preview { display: grid; gap: 14px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); align-items: center; }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.sw-o { width: 22px; height: 0; border-top: 3px solid var(--orig); opacity: 0.6; }
+.sw-r { width: 22px; height: 0; border-top: 1.5px solid var(--accent); position: relative; }
+.sw-r::after { content: ""; position: absolute; left: 8px; top: -4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+#showing { margin: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+#showing b { color: var(--fg); font-weight: 500; }
+#plot { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); overflow: hidden; }
+#plot svg { display: block; }
+.empty { padding: 60px 16px; text-align: center; color: var(--muted); }
+.opts { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px 16px; margin: 0; padding-top: 4px; border-top: 1px solid var(--line); }
+.stats div { padding-top: 10px; min-width: 0; }
+.stats dt { font-size: 12px; color: var(--muted); }
+.stats dd { margin: 2px 0 0; font-family: var(--font-mono); font-size: 16px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.export { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+#status { min-height: 20px; margin: 0; font-size: 13px; color: var(--muted); }
+details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+textarea {
+  width: 100%; height: 180px; margin-top: 8px; resize: vertical; font-family: var(--font-mono); font-size: 12px;
+  color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px;
+}
+.peek { margin: 10px 0 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; font-family: var(--font-mono); font-size: 12px; color: var(--muted); overflow-x: auto; white-space: pre; }
+.tick { fill: var(--muted); font-family: var(--font-mono); font-size: 11px; }
+.grid { stroke: var(--line); stroke-width: 1; }
+.axis { stroke: var(--muted); stroke-width: 1; }
+.o-line { fill: none; stroke: var(--orig); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; opacity: 0.55; }
+.r-line { fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-linejoin: round; }
+.r-dot { fill: none; stroke: var(--accent); stroke-width: 5; stroke-linecap: round; }
+@media (max-width: 820px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  h1 { font-size: 24px; }
+  .panel { padding: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+
+<main class="app">
+  <header class="head">
+    <h1>Horizon Line Resampler</h1>
+    <p>Load one or many ASCII files of horizon or fault lines, set the spacing once, check the preview, then save all resampled files as a zip. Everything runs in your browser and nothing is uploaded.</p>
+  </header>
+
+  <section class="panel controls" aria-label="Settings">
+    <div class="group">
+      <h2>Files</h2>
+      <label class="drop" id="drop" for="file">
+        <strong>Drop files here or choose them</strong>
+        <span>Several files at once. Text columns such as X Y, X Y Z or X Y Z Name</span>
+        <input class="sr" type="file" id="file" multiple>
+      </label>
+      <div class="row">
+        <button type="button" id="example">Load example batch</button>
+        <button type="button" id="clear">Clear all</button>
+      </div>
+      <p class="info" id="fileInfo">No files loaded.</p>
+      <ul class="flist" id="flist" aria-label="Loaded files"></ul>
+      <pre class="peek" id="peek" hidden></pre>
+    </div>
+
+    <div class="group" id="colsGroup">
+      <h2>Columns</h2>
+      <div class="fields">
+        <label class="f">Horizontal (X)<select id="cx"></select></label>
+        <label class="f">Vertical (Y or depth)<select id="cy"></select></label>
+        <label class="f">Third axis (optional)<select id="cz"></select></label>
+        <label class="f">Line name column<select id="cid"></select></label>
+      </div>
+      <p class="hint">Columns are read from the first file and applied to every file, so all files need the same layout. Without a name column, lines are split at blank lines.</p>
+      <div class="row"><label class="check"><input type="checkbox" id="useZ"> Include the third axis in line length</label></div>
+    </div>
+
+    <div class="group">
+      <h2>Resampling</h2>
+      <div class="fields">
+        <label class="f wide">Method
+          <select id="mode">
+            <option value="spacing">Fixed spacing along the line</option>
+            <option value="count">Fixed number of points per line</option>
+          </select>
+        </label>
+        <label class="f"><span id="valLabel">Spacing (file units)</span><input type="number" id="val" min="0" step="any" value="50"></label>
+        <label class="f">Smoothing passes<input type="number" id="smooth" min="0" max="30" step="1" value="0"></label>
+        <label class="f">Decimals in output<input type="number" id="dec" min="0" max="8" step="1" value="2"></label>
+      </div>
+      <p class="hint">The first and last point of every line stay fixed, also when smoothing.</p>
+    </div>
+  </section>
+
+  <section class="panel preview" aria-label="Preview and export">
+    <p id="showing">No file selected.</p>
+    <div class="legend">
+      <span><i class="sw-o"></i>Original line</span>
+      <span><i class="sw-r"></i>Resampled line and points</span>
+    </div>
+    <div id="plot"><div class="empty">Load files or the example batch to see the preview.</div></div>
+    <div class="opts">
+      <label class="check"><input type="checkbox" id="down" checked> Vertical axis points down (depth)</label>
+      <label class="check"><input type="checkbox" id="equal"> Equal horizontal and vertical scale</label>
+    </div>
+    <dl class="stats" id="stats"></dl>
+    <div class="export">
+      <button type="button" class="primary" id="zipBtn" hidden disabled>Download all as zip</button>
+      <button type="button" id="dlBtn" hidden disabled>Download this file</button>
+      <button type="button" id="copyBtn" disabled>Copy this file's text</button>
+    </div>
+    <p id="status" role="status" aria-live="polite"></p>
+    <details id="outDetails">
+      <summary>Show output text of this file</summary>
+      <textarea id="outText" readonly spellcheck="false" aria-label="Resampled output"></textarea>
+    </details>
+  </section>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var files = [];      /* {name, ds, res, err} */
+  var active = -1;
+  var ref = null;      /* dataset of the first file, defines the column choices */
+  var dl = null, dlChecked = false;
+
+  try {
+    if (window.claude && window.claude.use) {
+      window.claude.use("downloads").then(function (m) { dl = m; dlChecked = true; refreshButtons(); })
+        .catch(function () { dlChecked = true; refreshButtons(); });
+    }
+  } catch (e) { dlChecked = true; }
+
+  function isNum(s) { return s !== "" && isFinite(Number(s)); }
+  function splitLine(t, delim) {
+    return delim === " " ? t.split(/\s+/) : t.split(delim).map(function (s) { return s.trim(); });
+  }
+  function detectDelim(lines) {
+    var s = "";
+    for (var i = 0; i < lines.length; i++) {
+      var t = lines[i].trim();
+      if (t && t[0] !== "#" && t[0] !== ">") { s = t; break; }
+    }
+    if (s.indexOf("\t") >= 0) return "\t";
+    if (s.indexOf(";") >= 0) return ";";
+    if (s.indexOf(",") >= 0) return ",";
+    return " ";
+  }
+
+  function parseText(text) {
+    var lines = text.replace(/^﻿/, "").split(/\r?\n/);
+    var delim = detectDelim(lines);
+    var rows = [], header = null, seg = 0, brk = false;
+    for (var i = 0; i < lines.length; i++) {
+      var t = lines[i].trim();
+      if (!t) { if (rows.length) brk = true; continue; }
+      if (t[0] === "#") continue;
+      if (t[0] === ">") { brk = true; continue; }
+      var tok = splitLine(t, delim);
+      if (header === null && rows.length === 0 && !tok.some(isNum)) { header = tok; continue; }
+      if (brk) { seg++; brk = false; }
+      rows.push({ tok: tok, seg: seg });
+    }
+    var counts = {}, ncol = 0, best = 0;
+    rows.forEach(function (r) { var n = r.tok.length; counts[n] = (counts[n] || 0) + 1; if (counts[n] > best) { best = counts[n]; ncol = n; } });
+    var kept = rows.filter(function (r) { return r.tok.length === ncol; });
+    var numeric = [];
+    for (var j = 0; j < ncol; j++) numeric.push(kept.length > 0 && kept.every(function (r) { return isNum(r.tok[j]); }));
+    if (header && header.length !== ncol) header = null;
+    return { delim: delim, header: header, ncol: ncol, numeric: numeric, rows: kept, skipped: rows.length - kept.length, peek: lines.slice(0, 5).map(function (l) { return l.length > 90 ? l.slice(0, 90) + "..." : l; }).join("\n") };
+  }
+
+  function colName(ds, j) { return ds.header ? ds.header[j] : "Column " + (j + 1); }
+
+  function fillSelect(sel, items, selected) {
+    sel.innerHTML = "";
+    items.forEach(function (it) {
+      var o = document.createElement("option");
+      o.value = String(it.value); o.textContent = it.label;
+      sel.appendChild(o);
+    });
+    sel.value = String(selected);
+  }
+
+  function setupColumns(ds) {
+    var nums = [], j;
+    for (j = 0; j < ds.ncol; j++) if (ds.numeric[j]) nums.push(j);
+    var idDefault = -1;
+    for (j = 0; j < ds.ncol; j++) if (!ds.numeric[j]) { idDefault = j; break; }
+    var cand = nums.filter(function (k) { return k !== idDefault; });
+    var sample = ds.rows[0] ? ds.rows[0].tok : [];
+    function lab(k) { return colName(ds, k) + (sample[k] !== undefined ? "  (" + sample[k] + ")" : ""); }
+    var numItems = nums.map(function (k) { return { value: k, label: lab(k) }; });
+    fillSelect($("cx"), numItems, cand[0] !== undefined ? cand[0] : -1);
+    fillSelect($("cy"), numItems, cand[1] !== undefined ? cand[1] : -1);
+    var zItems = [{ value: -1, label: "None" }].concat(numItems);
+    fillSelect($("cz"), zItems, cand[2] !== undefined ? cand[2] : -1);
+    var idItems = [{ value: -1, label: "None (split at blank lines)" }];
+    for (j = 0; j < ds.ncol; j++) idItems.push({ value: j, label: lab(j) });
+    fillSelect($("cid"), idItems, idDefault);
+    $("useZ").checked = false;
+    $("useZ").disabled = $("cz").value === "-1";
+  }
+  function clearColumns() {
+    ["cx", "cy", "cz", "cid"].forEach(function (id) { fillSelect($(id), [], -1); });
+  }
+
+  function params() {
+    return {
+      x: parseInt($("cx").value, 10), y: parseInt($("cy").value, 10),
+      z: parseInt($("cz").value, 10), id: parseInt($("cid").value, 10),
+      useZ: $("useZ").checked && parseInt($("cz").value, 10) >= 0,
+      mode: $("mode").value, val: parseFloat($("val").value),
+      smooth: Math.max(0, Math.min(30, parseInt($("smooth").value, 10) || 0)),
+      dec: Math.max(0, Math.min(8, isNaN(parseInt($("dec").value, 10)) ? 2 : parseInt($("dec").value, 10)))
+    };
+  }
+
+  function dist(a, b, p) {
+    var dx = a[p.x] - b[p.x], dy = a[p.y] - b[p.y], dz = p.useZ ? a[p.z] - b[p.z] : 0;
+    return Math.sqrt(dx * dx + dy * dy + dz * dz);
+  }
+
+  function segDist(px, py, ax, ay, bx, by) {
+    var dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    var t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2));
+    var qx = ax + t * dx, qy = ay + t * dy;
+    return Math.sqrt((px - qx) * (px - qx) + (py - qy) * (py - qy));
+  }
+
+  /* Returns {res} or {err}. withDev adds the max-shift measure (slower). */
+  function computeFile(ds, p, withDev) {
+    if (!ds.rows.length) return { err: "No numeric rows found." };
+    if (p.x < 0 || p.y < 0 || p.x === p.y) return { err: "Pick two different numeric columns for X and Y." };
+    if (ds.ncol !== ref.ncol) return { err: "Has " + ds.ncol + " columns, the first file has " + ref.ncol + "." };
+    var need = [p.x, p.y].concat(p.useZ ? [p.z] : []);
+    for (var n = 0; n < need.length; n++) if (!ds.numeric[need[n]]) return { err: "Column " + (need[n] + 1) + " is not numeric in this file." };
+
+    var groups = new Map();
+    ds.rows.forEach(function (r) {
+      var key = p.id >= 0 ? r.tok[p.id] : r.seg;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(r);
+    });
+
+    var plot = [], outLines = [], nIn = 0, nOut = 0, totalLen = 0, segCount = 0;
+    var devMax = 0, devOps = 0, devOK = withDev;
+
+    groups.forEach(function (rs) {
+      var pts = [];
+      rs.forEach(function (r) {
+        var v = ds.numeric.map(function (isN, j) { return isN ? Number(r.tok[j]) : null; });
+        var prev = pts[pts.length - 1];
+        if (prev && dist(prev.v, v, p) < 1e-12) return;
+        pts.push({ v: v, tok: r.tok });
+      });
+      nIn += rs.length;
+      if (pts.length < 2) {
+        var passthru = rs.map(function (r) { return r.tok; });
+        outLines.push(passthru);
+        nOut += passthru.length;
+        plot.push({ ox: rs.map(function (r) { return Number(r.tok[p.x]); }), oy: rs.map(function (r) { return Number(r.tok[p.y]); }), rx: [], ry: [] });
+        return;
+      }
+      var d = [0], i;
+      for (i = 1; i < pts.length; i++) d.push(d[i - 1] + dist(pts[i - 1].v, pts[i].v, p));
+      var L = d[d.length - 1], s = [];
+      if (p.mode === "count") {
+        var N = Math.max(2, Math.round(p.val) || 2);
+        for (i = 0; i < N; i++) s.push(L * i / (N - 1));
+      } else {
+        var step = p.val > 0 ? p.val : L;
+        var cnt = Math.floor(L / step);
+        for (i = 0; i <= cnt; i++) s.push(i * step);
+        var rem = L - cnt * step;
+        if (cnt === 0) s = [0, L];
+        else if (rem > 0.25 * step) s.push(L);
+        else s[s.length - 1] = L;
+      }
+      var vals = [], texts = [], k = 0;
+      s.forEach(function (sv) {
+        while (k < pts.length - 2 && sv > d[k + 1]) k++;
+        var span = d[k + 1] - d[k], t = span > 0 ? (sv - d[k]) / span : 0;
+        t = Math.max(0, Math.min(1, t));
+        var a = pts[k].v, b = pts[k + 1].v;
+        vals.push(a.map(function (av, j) { return ds.numeric[j] ? av + (b[j] - av) * t : null; }));
+        texts.push(pts[k].tok);
+      });
+      var coordCols = [p.x, p.y].concat(p.z >= 0 && ds.numeric[p.z] ? [p.z] : []);
+      for (var pass = 0; pass < p.smooth; pass++) {
+        var prevV = vals.map(function (v) { return v.slice(); });
+        for (i = 1; i < vals.length - 1; i++) {
+          coordCols.forEach(function (c) { vals[i][c] = 0.25 * prevV[i - 1][c] + 0.5 * prevV[i][c] + 0.25 * prevV[i + 1][c]; });
+        }
+      }
+      var lineOut = vals.map(function (v, idx) {
+        return v.map(function (num, j) {
+          if (j === p.id) return texts[idx][j];
+          return ds.numeric[j] ? num.toFixed(p.dec) : texts[idx][j];
+        });
+      });
+      outLines.push(lineOut);
+      nOut += lineOut.length;
+      totalLen += L;
+      segCount += vals.length - 1;
+      var ox = pts.map(function (q) { return q.v[p.x]; }), oy = pts.map(function (q) { return q.v[p.y]; });
+      var rx = vals.map(function (v) { return v[p.x]; }), ry = vals.map(function (v) { return v[p.y]; });
+      plot.push({ ox: ox, oy: oy, rx: rx, ry: ry });
+      if (devOK) {
+        var ops = rx.length * (ox.length - 1);
+        if (devOps + ops > 6e6) { devOK = false; }
+        else {
+          devOps += ops;
+          for (i = 0; i < rx.length; i++) {
+            var m = Infinity;
+            for (var q = 0; q < ox.length - 1; q++) {
+              var dd = segDist(rx[i], ry[i], ox[q], oy[q], ox[q + 1], oy[q + 1]);
+              if (dd < m) m = dd;
+            }
+            if (m > devMax) devMax = m;
+          }
+        }
+      }
+    });
+
+    var sep = ds.delim === " " ? " " : ds.delim, out = [];
+    if (ds.header) out.push(ds.header.join(sep));
+    outLines.forEach(function (ln, gi) {
+      if (p.id < 0 && gi > 0) out.push("");
+      ln.forEach(function (tk) { out.push(tk.join(sep)); });
+    });
+    return { res: {
+      text: out.join("\n") + "\n", plot: plot, nIn: nIn, nOut: nOut, lines: groups.size,
+      avgStep: segCount > 0 ? totalLen / segCount : 0, dev: withDev && devOK ? devMax : null
+    } };
+  }
+
+  function fmt(v, d) {
+    if (v === null || v === undefined || !isFinite(v)) return "n/a";
+    return v.toLocaleString(undefined, { maximumFractionDigits: d === undefined ? 2 : d });
+  }
+
+  function cur() { return active >= 0 ? files[active] : null; }
+
+  function renderStats() {
+    var el = $("stats"), f = cur();
+    if (!f || !f.res) { el.innerHTML = ""; return; }
+    var r = f.res;
+    var items = [
+      ["Lines", fmt(r.lines, 0)],
+      ["Original points", fmt(r.nIn, 0)],
+      ["Resampled points", fmt(r.nOut, 0)],
+      ["Average spacing", fmt(r.avgStep)],
+      ["Max shift from original", fmt(r.dev)]
+    ];
+    el.innerHTML = items.map(function (it) { return "<div><dt>" + it[0] + "</dt><dd>" + it[1] + "</dd></div>"; }).join("");
+  }
+
+  function niceTicks(min, max, n) {
+    var out = [];
+    for (var i = 0; i <= n; i++) out.push(min + (max - min) * i / n);
+    return out;
+  }
+  function tickText(v, range) {
+    var d = range >= 100 ? 0 : range >= 10 ? 1 : range >= 1 ? 2 : 4;
+    return v.toFixed(d);
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  var lastW = 0;
+  function draw() {
+    var box = $("plot"), f = cur();
+    if (!f) { box.innerHTML = '<div class="empty">Load files or the example batch to see the preview.</div>'; return; }
+    if (!f.res) { box.innerHTML = '<div class="empty">' + esc(f.err || "Nothing to draw.") + "</div>"; return; }
+    var w = Math.max(280, box.clientWidth || 600);
+    var h = Math.round(Math.min(440, Math.max(260, w * 0.56)));
+    var ml = 58, mr = 16, mt = 14, mb = 28;
+    var xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity, nRes = 0;
+    f.res.plot.forEach(function (g) {
+      [[g.ox, g.oy], [g.rx, g.ry]].forEach(function (pair) {
+        for (var i = 0; i < pair[0].length; i++) {
+          if (pair[0][i] < xmin) xmin = pair[0][i]; if (pair[0][i] > xmax) xmax = pair[0][i];
+          if (pair[1][i] < ymin) ymin = pair[1][i]; if (pair[1][i] > ymax) ymax = pair[1][i];
+        }
+      });
+      nRes += g.rx.length;
+    });
+    if (!isFinite(xmin)) { box.innerHTML = '<div class="empty">Nothing to draw.</div>'; return; }
+    if (xmax === xmin) { xmax += 1; xmin -= 1; }
+    if (ymax === ymin) { ymax += 1; ymin -= 1; }
+    var xr = xmax - xmin, yr = ymax - ymin;
+    var pw = w - ml - mr, ph = h - mt - mb;
+    var sx = pw / xr, sy = ph / yr, offX = 0, offY = 0;
+    if ($("equal").checked) {
+      var sc = Math.min(sx, sy);
+      offX = (pw - xr * sc) / 2; offY = (ph - yr * sc) / 2; sx = sc; sy = sc;
+    }
+    var down = $("down").checked;
+    function px(x) { return ml + offX + (x - xmin) * sx; }
+    function py(y) { return down ? mt + offY + (y - ymin) * sy : mt + offY + (yr - (y - ymin)) * sy; }
+    var s = '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + " " + h + '" role="img" aria-label="Original and resampled lines">';
+    niceTicks(xmin, xmax, 4).forEach(function (v) {
+      var X = px(v);
+      s += '<line class="grid" x1="' + X.toFixed(1) + '" y1="' + mt + '" x2="' + X.toFixed(1) + '" y2="' + (h - mb) + '"/>';
+      s += '<text class="tick" x="' + X.toFixed(1) + '" y="' + (h - 9) + '" text-anchor="middle">' + tickText(v, xr) + "</text>";
+    });
+    niceTicks(ymin, ymax, 4).forEach(function (v) {
+      var Y = py(v);
+      s += '<line class="grid" x1="' + ml + '" y1="' + Y.toFixed(1) + '" x2="' + (w - mr) + '" y2="' + Y.toFixed(1) + '"/>';
+      s += '<text class="tick" x="' + (ml - 7) + '" y="' + (Y + 4).toFixed(1) + '" text-anchor="end">' + tickText(v, yr) + "</text>";
+    });
+    s += '<line class="axis" x1="' + ml + '" y1="' + (h - mb) + '" x2="' + (w - mr) + '" y2="' + (h - mb) + '"/>';
+    s += '<line class="axis" x1="' + ml + '" y1="' + mt + '" x2="' + ml + '" y2="' + (h - mb) + '"/>';
+    function path(xs, ys) {
+      var d = "";
+      for (var i = 0; i < xs.length; i++) d += (i ? "L" : "M") + px(xs[i]).toFixed(1) + " " + py(ys[i]).toFixed(1);
+      return d;
+    }
+    f.res.plot.forEach(function (g) { if (g.ox.length > 1) s += '<path class="o-line" d="' + path(g.ox, g.oy) + '"/>'; });
+    f.res.plot.forEach(function (g) { if (g.rx.length > 1) s += '<path class="r-line" d="' + path(g.rx, g.ry) + '"/>'; });
+    if (nRes <= 4000) {
+      var dots = "";
+      f.res.plot.forEach(function (g) {
+        for (var i = 0; i < g.rx.length; i++) dots += "M" + px(g.rx[i]).toFixed(1) + " " + py(g.ry[i]).toFixed(1) + "h0";
+      });
+      s += '<path class="r-dot" d="' + dots + '"/>';
+    }
+    s += "</svg>";
+    box.innerHTML = s;
+    lastW = box.clientWidth;
+  }
+
+  function setStatus(msg) { $("status").textContent = msg; }
+
+  function okCount() { return files.filter(function (f) { return f.res; }).length; }
+
+  function uniqueName(f, used) {
+    var base = f.name.replace(/\.[^.]+$/, "") || "horizons";
+    var ext = /\.csv$/i.test(f.name) ? "csv" : "txt";
+    var name = base + "_resampled." + ext, n = 2;
+    while (used[name]) { name = base + "_resampled_" + n + "." + ext; n++; }
+    used[name] = true;
+    return name;
+  }
+
+  function refreshButtons() {
+    var f = cur(), has = !!(f && f.res);
+    $("dlBtn").hidden = !dl;
+    $("zipBtn").hidden = !dl;
+    $("dlBtn").disabled = !has;
+    $("zipBtn").disabled = okCount() === 0;
+    $("zipBtn").textContent = okCount() > 1 ? "Download all " + okCount() + " as zip" : "Download as zip";
+    $("copyBtn").disabled = !has;
+    if (dlChecked && !dl && !$("status").textContent) setStatus("Saving files is not available in this view. Use Copy text for each file instead.");
+  }
+
+  function renderList() {
+    var ul = $("flist");
+    ul.innerHTML = "";
+    files.forEach(function (f, i) {
+      var li = document.createElement("li");
+      var b = document.createElement("button");
+      b.type = "button";
+      if (i === active) b.setAttribute("aria-current", "true");
+      var nm = document.createElement("span"); nm.className = "nm"; nm.textContent = f.name;
+      var st = document.createElement("span"); st.className = "st";
+      st.textContent = f.res ? f.res.nIn.toLocaleString() + " > " + f.res.nOut.toLocaleString() : "skipped";
+      b.appendChild(nm); b.appendChild(st);
+      if (f.err) { var er = document.createElement("span"); er.className = "er"; er.textContent = f.err; b.appendChild(er); }
+      b.addEventListener("click", function () { active = i; update(true); });
+      li.appendChild(b); ul.appendChild(li);
+    });
+    var info = $("fileInfo");
+    if (!files.length) { info.className = "info"; info.textContent = "No files loaded."; return; }
+    var bad = files.length - okCount();
+    info.className = "info" + (bad ? " bad" : "");
+    info.textContent = files.length + " file" + (files.length === 1 ? "" : "s") + " loaded, " + okCount() + " ready to export" + (bad ? ", " + bad + " skipped." : ".");
+  }
+
+  function update(listOnly) {
+    var p = params(), f = cur();
+    if (ref) {
+      files.forEach(function (x) {
+        var out = computeFile(x.ds, p, x === f);
+        x.res = out.res || null; x.err = out.err || "";
+      });
+    }
+    renderList();
+    var shown = $("showing");
+    if (f) {
+      shown.innerHTML = "Showing <b>" + esc(f.name) + "</b> (file " + (active + 1) + " of " + files.length + "). Settings apply to all files.";
+      var pk = $("peek"); pk.hidden = false; pk.textContent = f.ds.peek;
+    } else { shown.textContent = "No file selected."; $("peek").hidden = true; }
+    renderStats();
+    draw();
+    $("outText").value = "";
+    if ($("outDetails").open && f && f.res) $("outText").value = f.res.text;
+    if (!listOnly) setStatus("");
+    refreshButtons();
+  }
+
+  var pending = false;
+  function schedule() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(function () { pending = false; update(); });
+  }
+
+  function suggestValue() {
+    var p = params();
+    if (!ref || p.x < 0 || p.y < 0 || p.x === p.y) return;
+    var steps = [], prev = null, prevKey = null;
+    ref.rows.forEach(function (r) {
+      var key = p.id >= 0 ? r.tok[p.id] : r.seg;
+      var c = [Number(r.tok[p.x]), Number(r.tok[p.y])];
+      if (prev && key === prevKey) {
+        var dd = Math.hypot(c[0] - prev[0], c[1] - prev[1]);
+        if (dd > 0) steps.push(dd);
+      }
+      prev = c; prevKey = key;
+    });
+    if (!steps.length) return;
+    steps.sort(function (a, b) { return a - b; });
+    var med = steps[Math.floor(steps.length / 2)];
+    var target = Number((med * 5).toPrecision(1));
+    if (target > 0) $("val").value = String(target);
+  }
+
+  function addFiles(list) {
+    var firstBatch = files.length === 0;
+    list.forEach(function (it) {
+      var ds = parseText(it.text);
+      files.push({ name: it.name, ds: ds, res: null, err: "" });
+    });
+    if (firstBatch) {
+      var usable = files.filter(function (f) { return f.ds.rows.length && f.ds.numeric.filter(Boolean).length >= 2; })[0];
+      ref = usable ? usable.ds : files[0].ds;
+      if (usable) {
+        setupColumns(ref);
+        suggestValue();
+        active = files.indexOf(usable);
+      } else { clearColumns(); active = 0; }
+    }
+    if (active < 0) active = 0;
+    update();
+  }
+
+  function readFiles(fileList) {
+    var arr = Array.prototype.slice.call(fileList);
+    if (!arr.length) return;
+    Promise.all(arr.map(function (file) {
+      return new Promise(function (resolve) {
+        var rd = new FileReader();
+        rd.onload = function () { resolve({ name: file.name, text: String(rd.result) }); };
+        rd.onerror = function () { resolve(null); };
+        rd.readAsText(file);
+      });
+    })).then(function (items) {
+      var good = items.filter(Boolean);
+      if (good.length < items.length) setStatus((items.length - good.length) + " file(s) could not be read.");
+      addFiles(good);
+    });
+  }
+
+  function exampleText(k) {
+    function noise(i, kk) { var n = Math.sin(i * 12.9898 + kk * 78.233) * 43758.5453; return (n - Math.floor(n) - 0.5) * 3; }
+    var lines = ["X Depth Horizon"];
+    [["Top_Carbonate", 1850, 0], ["Mid_Marker", 2060, 1], ["Base_Carbonate", 2290, 2]].forEach(function (h) {
+      for (var i = 0; i <= 800; i++) {
+        var x = 1000 + i * 10;
+        var dep = h[1] + 40 * k + (140 - 25 * k) * Math.sin(x / (1700 + 150 * k) + h[2] * 0.4) + 55 * Math.sin(x / (420 + 60 * k) + h[2]) + 0.012 * (x - 1000) + noise(i + 1000 * k, h[2]);
+        lines.push(x.toFixed(1) + " " + dep.toFixed(2) + " " + h[0]);
+      }
+    });
+    return lines.join("\n");
+  }
+
+  $("file").addEventListener("change", function (e) { readFiles(e.target.files); e.target.value = ""; });
+  var drop = $("drop");
+  ["dragenter", "dragover"].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("over"); }); });
+  ["dragleave", "drop"].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove("over"); }); });
+  drop.addEventListener("drop", function (e) { if (e.dataTransfer && e.dataTransfer.files) readFiles(e.dataTransfer.files); });
+  $("example").addEventListener("click", function () {
+    reset();
+    addFiles([0, 1, 2].map(function (k) { return { name: "example_section_" + (k + 1) + ".txt", text: exampleText(k) }; }));
+    $("fileInfo").textContent = "Example batch of 3 files. Replace it with your own files. " + $("fileInfo").textContent;
+  });
+  function reset() { files = []; active = -1; ref = null; clearColumns(); setStatus(""); }
+  $("clear").addEventListener("click", function () { reset(); update(); });
+
+  ["cx", "cy", "cz", "cid", "useZ", "val", "smooth", "dec", "down", "equal"].forEach(function (id) {
+    $(id).addEventListener("input", schedule);
+    $(id).addEventListener("change", function () {
+      if (id === "cz") { $("useZ").disabled = $("cz").value === "-1"; if ($("useZ").disabled) $("useZ").checked = false; }
+      schedule();
+    });
+  });
+  $("mode").addEventListener("change", function () {
+    var spacing = $("mode").value === "spacing";
+    $("valLabel").textContent = spacing ? "Spacing (file units)" : "Points per line";
+    if (spacing) { $("val").value = "50"; suggestValue(); } else { $("val").value = "100"; }
+    schedule();
+  });
+
+  /* Minimal store-only zip writer, so no library is needed. */
+  var crcTable = (function () {
+    var t = [], c, n, k;
+    for (n = 0; n < 256; n++) { c = n; for (k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+    return t;
+  })();
+  function crc32(buf) {
+    var c = 0xFFFFFFFF;
+    for (var i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function makeZip(entries) {
+    var enc = new TextEncoder(), parts = [], central = [], offset = 0;
+    var now = new Date();
+    var dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    var dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    entries.forEach(function (e) {
+      var nameB = enc.encode(e.name), data = enc.encode(e.text), crc = crc32(data);
+      var lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+      lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true); lh.setUint32(14, crc, true);
+      lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, nameB.length, true); lh.setUint16(28, 0, true);
+      parts.push(new Uint8Array(lh.buffer), nameB, data);
+      var ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true);
+      ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true); ch.setUint32(16, crc, true);
+      ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, nameB.length, true);
+      ch.setUint32(42, offset, true);
+      central.push(new Uint8Array(ch.buffer), nameB);
+      offset += 30 + nameB.length + data.length;
+    });
+    var cdSize = 0;
+    central.forEach(function (c) { cdSize += c.length; });
+    var end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true);
+    end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+    return new Blob(parts.concat(central, [new Uint8Array(end.buffer)]), { type: "application/zip" });
+  }
+
+  function saveErr(e) {
+    var c = e && e.code;
+    setStatus(c === "declined" ? "Save cancelled." : c === "rate_limited" ? "A save prompt is already open. Wait a moment and try again." : "Saving is not available here. Use Copy text instead.");
+  }
+
+  $("zipBtn").addEventListener("click", function () {
+    if (!dl) return;
+    var used = {}, entries = [];
+    files.forEach(function (f) { if (f.res) entries.push({ name: uniqueName(f, used), text: f.res.text }); });
+    if (!entries.length) return;
+    dl.save({ filename: "resampled_horizons.zip", data: makeZip(entries) }).then(function () {
+      setStatus("Saved resampled_horizons.zip with " + entries.length + " file" + (entries.length === 1 ? "" : "s") + ".");
+    }).catch(saveErr);
+  });
+  $("dlBtn").addEventListener("click", function () {
+    var f = cur();
+    if (!f || !f.res || !dl) return;
+    var name = uniqueName(f, {});
+    dl.save({ filename: name, data: f.res.text }).then(function () { setStatus("Saved " + name + "."); }).catch(saveErr);
+  });
+
+  function showManual(text) {
+    $("outDetails").open = true;
+    $("outText").value = text;
+    $("outText").focus(); $("outText").select();
+    setStatus("Press Ctrl+C (or Cmd+C) to copy the selected text.");
+  }
+  $("copyBtn").addEventListener("click", function () {
+    var f = cur();
+    if (!f || !f.res) return;
+    try {
+      navigator.clipboard.writeText(f.res.text).then(function () { setStatus("Copied " + f.res.nOut.toLocaleString() + " rows of " + f.name + "."); }, function () { showManual(f.res.text); });
+    } catch (e) { showManual(f.res.text); }
+  });
+  $("outDetails").addEventListener("toggle", function () { var f = cur(); if ($("outDetails").open && f && f.res) $("outText").value = f.res.text; });
+
+  if (window.ResizeObserver) {
+    new ResizeObserver(function () { var w = $("plot").clientWidth; if (cur() && Math.abs(w - lastW) > 1) draw(); }).observe($("plot"));
+  } else {
+    window.addEventListener("resize", function () { if (cur()) draw(); });
+  }
+
+  addFiles([0, 1, 2].map(function (k) { return { name: "example_section_" + (k + 1) + ".txt", text: exampleText(k) }; }));
+})();
+</script>
+
+</body></html>
